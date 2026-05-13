@@ -1,8 +1,8 @@
 
 
-# Cie-co
+# api-fe-unad
 
-**Cie-co** es una plataforma de facturación electrónica desarrollada con **.NET 9** y **C# 13**, diseñada para el mercado colombiano. Ofrece APIs robustas para la generación, gestión y validación de facturas de venta electrónicas, incluyendo la generación de PDFs y el cumplimiento con la **DIAN** (Dirección de Impuestos y Aduanas Nacionales).
+**api-fe-unad** es una plataforma de facturación electrónica desarrollada con **.NET 9** y **C# 13**, diseñada para el mercado colombiano. Ofrece APIs robustas para la generación, gestión y validación de facturas de venta electrónicas, incluyendo la generación de PDFs y el cumplimiento con la **DIAN** (Dirección de Impuestos y Aduanas Nacionales).
 
 ## Características
 
@@ -34,7 +34,7 @@
 
 1. Clona el repositorio:
 ```bash
-git clone https://github.com/tuusuario/Cie-co.git
+git clone https://github.com/LuisPuentes14/api-fe-unad.git
 cd Cie-co
 
 ```
