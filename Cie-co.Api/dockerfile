@@ -1,0 +1,87 @@
+# syntax=docker/dockerfile:1
+
+# ------------------------------------------------------------------------------
+# ETAPA 1: BUILD (Compilación)
+# Usamos la imagen SDK (pesada) que contiene todas las herramientas para compilar C#.
+# ------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+WORKDIR /src
+
+# 1. Optimización de Caché de Docker:
+# Copiamos primero solo la solución y los archivos .csproj.
+# Docker verifica si estos archivos han cambiado. Si no, usa el caché y salta el 'restore'.
+COPY ["Src/Cie-co.sln", "./"]
+COPY ["Src/Cie-co.Api/Cie-co.Api.csproj", "Cie-co.Api/"]
+COPY ["Src/Cie-co.Domain/Cie-co.Domain.csproj", "Cie-co.Domain/"]
+COPY ["Src/Cie-co.Infraestructure/Cie-co.Infrastructure.csproj", "Cie-co.Infraestructure/"]
+COPY ["Src/Cie-co.IoC/Cie-co.IoC.csproj", "Cie-co.IoC/"]
+COPY ["Src/Cie_co.Aplication/Cie_co.Aplication.csproj", "Cie_co.Aplication/"]
+
+# 2. Restauración de paquetes:
+# Descarga todas las dependencias NuGet. Gracias al paso anterior, esto solo corre si cambiaste dependencias.
+RUN dotnet restore "Cie-co.sln"
+
+# 3. Copia del Código Fuente:
+# Ahora sí copiamos todo el código (.cs). Si cambias una línea de código, el build empieza desde aquí.
+COPY Src/ . 
+
+# 4. Publicación (Compilación final):
+# -c Release: Optimiza el código para producción.
+# -o /app/publish: Carpeta de salida.
+# /p:UseAppHost=false: Genera solo la DLL, sin el ejecutable nativo (.exe), ahorrando espacio en Linux.
+RUN dotnet publish "Cie-co.Api/Cie-co.Api.csproj" -c Release -o /app/publish /p:UseAppHost=false
+
+
+# ------------------------------------------------------------------------------
+# ETAPA 2: RUNTIME (Ejecución)
+# Usamos la imagen ASPNET (ligera), basada en Debian 12 (Bookworm).
+# Esta imagen NO tiene compilador, solo lo necesario para correr la app.
+# ------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
+WORKDIR /app
+
+# 5. Instalación de Dependencias Gráficas (System.Drawing):
+# - libgdiplus/libc6-dev: Necesarios para procesar gráficos y fuentes en Linux.
+# - wget/ca-certificates: Herramientas para descargar archivos de forma segura.
+# - rm -rf ...: Limpia la caché de apt para que la imagen final pese menos.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgdiplus \
+    libc6-dev \
+    libx11-6 \
+    libxext6 \
+    libxrender1 \
+    libfontconfig1 \
+    libfreetype6 \
+    libjpeg62-turbo \
+    libpng16-16 \
+    xfonts-75dpi \
+    xfonts-base \
+    zlib1g \
+    wget \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# 6. SOLUCIÓN CRÍTICA DE COMPATIBILIDAD (El "Fix" de SSL):
+# Problema: .NET 9 usa Debian 12, que eliminó 'libssl1.1'.
+# Problema: wkhtmltopdf NECESITA obligatoriamente 'libssl1.1' para funcionar.
+# Solución: Agregamos temporalmente los repositorios de Debian 11 (Bullseye) para instalar esa librería específica.
+RUN echo 'deb http://security.debian.org/debian-security bullseye-security main' >> /etc/apt/sources.list \
+    && apt-get update \
+    && apt-get install -y libssl1.1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# 7. Instalación Manual del Motor PDF (wkhtmltopdf):
+# Descargamos el paquete .deb oficial, lo extraemos y copiamos SOLO el archivo vital (.so)
+# a la carpeta de la aplicación (/app). Esto evita instalar dependencias innecesarias de QT.
+RUN wget https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6-1/wkhtmltox_0.12.6-1.buster_amd64.deb \
+    && dpkg -x wkhtmltox_0.12.6-1.buster_amd64.deb /tmp/wkhtml \
+    && cp /tmp/wkhtml/usr/local/lib/libwkhtmltox.so.0.12.6 /app/libwkhtmltox.so \
+    && rm -rf /tmp/wkhtml wkhtmltox_0.12.6-1.buster_amd64.deb
+
+# 8. Importación de Artefactos:
+# Copiamos solo los archivos compilados desde la etapa 'build' a esta imagen limpia.
+COPY --from=build /app/publish .
+
+# 9. Punto de Entrada:
+# Comando que arranca la API al iniciar el contenedor.
+ENTRYPOINT ["dotnet", "Cie-co.Api.dll"]
